@@ -18,36 +18,36 @@ Team: Franko owns the estimator, signal and backtest. Jami owns the data pipelin
 
 ## Paths
 - Code: this folder (GitHub clone of wondergirl08/FQE_Patent_Project)
-- data/ is a link to Franko's Google Drive folder. Never commit anything in data/.
+- data/FQE_Patent_Project/ is a symlink to Franko's Google Drive folder; this is where all data files live. Never commit anything in data/.
 - Outputs: data/processed/ for intermediate files, reports/ for tables and charts, docs/ for step notes.
 
 ## Data we have
-- data/KPSS_2025.csv: patent_num, issue_date, permno, xi_real (authors' value per patent, millions of real dollars), plus other columns
-- data/Match_patent_permco_permno_2025.csv: patent_num, permco, permno. Use to check permno in the KPSS file.
-- data/Match_patent_cpc_2025.csv: technology classes. Not used yet.
+All files below are in data/FQE_Patent_Project/.
+- KPSS_2025.csv: patent_num, permno, issue_date, filing_date, xi_nominal, xi_real (authors' value per patent, millions of real dollars), cites. issue_date is stored as YYYYMMDD.
+- Match_patent_permco_permno_2025.csv: patent_num, permco, permno. Use to check permno in the KPSS file.
+- Match_patent_cpc_2025.csv: technology classes. Not used yet.
+- dsf_2017.csv to dsf_2024.csv, and dsf_2005.csv: permno, date, ret, prc, shrout (daily CRSP, one file per year). Daily data starts 2017-01-01, so 2017 grants in the first days of January lack a prior-day price.
+- dsi_2017_2024.csv and dsi_2005.csv: date, vwretd (daily market return)
+- msf_2017_2024.csv: permno, permco, date, ret, retx, prc, shrout (monthly, patent firms only)
+- msenames_all.csv: permno, namedt, nameendt, shrcd, exchcd
+- CPIAUCSL.csv: CPI from FRED, base 1982-84 = 100. This file is annual (one row per year), not monthly.
 
 ## Data still needed
 From WRDS (Jami):
-- CRSP daily stock file crsp.dsf, Jan 2017 to Dec 2024: permno, date, ret, prc, shrout (Step 1)
-- CRSP daily market index crsp.dsi, Jan 2017 to Dec 2024: date, vwretd (Step 1)
-- CRSP monthly stock file crsp.msf, Jan 2017 to Dec 2024: permno, permco, date, ret, retx, prc, shrout (Step 2)
-- CRSP names crsp.msenames, all dates: permno, namedt, nameendt, shrcd, exchcd (Step 2 filters)
-- CRSP delisting crsp.msedelist, Jan 2017 to Dec 2024: permno, dlstdt, dlret (Step 2)
-- Optional: crsp.dsf and crsp.dsi for 2005, to also check the estimator on the paper's original sample
+- CRSP delisting msedelist_2017_2024.csv: permno, dlstdt, dlret, dlstcd (Step 2)
 Free downloads (Franko):
-- Fama-French 5 factors (2x3) and Momentum, monthly, Jan 2018 to Dec 2024, from Ken French's data library
-- CPI (FRED series CPIAUCSL), to convert our values to real dollars matching xi_real
+- Fama-French 5 factors (2x3) and Momentum, monthly, Jan 2018 to Dec 2024, from Ken French's data library (Step 2 only)
 
 ## Step 1: Estimator
 1. Events: patents in KPSS_2025.csv granted 2017-2024 with a permno. Grant date = issue_date (grants happen on Tuesdays). Count patents per permno per grant date.
 2. Join patents to CRSP daily on permno and date. Never match by company name.
 3. Daily idiosyncratic return = firm ret minus market vwretd.
-4. Event window: day 0 = the grant date, or the next trading day if the market was closed, plus the next 2 trading days. 3 trading days in total, no days before the grant. R = the idiosyncratic return over the window (whether summed or compounded is an OPEN item).
-5. Noise level sigma_eps for each firm-year, from that firm's daily idiosyncratic returns in that year, scaled to the 3-day window. Exact procedure is an OPEN item.
-6. Signal-to-noise delta from the volatility regression below. Mapping from gamma to delta is an OPEN item.
+4. Event window: day 0 = the grant date, or the next trading day if the market was closed, plus the next 2 trading days. 3 trading days in total, no days before the grant. R = compounded: R = (1+r0)(1+r1)(1+r2) - 1, using market-adjusted daily returns; a missing daily return is set to 0.
+5. Noise level sigma_eps for each firm-year = daily volatility of the firm-year's market-adjusted returns x sqrt(3). Which days go into that daily volatility is still OPEN.
+6. Signal-to-noise delta = 1 - exp(-0.0146289), about 0.0145, a constant for all firms and years (not estimated per firm-year). As a check, also re-estimate gamma on 2017-2024 with the volatility regression below and report it next to 0.0146.
 7. Expected patent value E[v|R] from equation 4, for each firm-grant-date event.
-8. Dollar value per patent = E[v|R] x market cap at the close of the day before day 0 (abs(prc) x shrout x 1000, since shrout is in thousands) x approval adjustment (OPEN), divided by the number of patents the firm received that day.
-9. Convert to real dollars with CPI, same base as xi_real (OPEN).
+8. Dollar value per patent = E[v|R] x market cap at the close of the day before day 0 (abs(prc) x shrout x 1000, since shrout is in thousands) / 0.45 (approval adjustment), divided by the number of patents the same permno received on the same issue date.
+9. Convert to real dollars: value in millions = E[v|R] x market cap in dollars / 1,000,000 x 100 / CPI of the grant year (annual average of CPIAUCSL, base 1982-84 = 100).
 10. Validate: merge with xi_real on patent_num. Report correlation of logs, Spearman rank correlation, median ratio ours/theirs, a scatter plot, and the 20 biggest mismatches.
 11. Run a pilot on 2018 grants only and validate before running 2017-2024.
 Output: data/processed/patent_values.csv with patent_num, permno, issue_date, R, sigma_eps, delta, ev, xi_own, xi_real.
@@ -81,14 +81,22 @@ A live version: pull each Tuesday's new grants (USPTO Bulk Datasets API), match 
 - Volatility regression: log(R_fd^2) = gamma*I_fd + c*Z_fd + u_fd. R_fd = daily idiosyncratic return, I_fd = 1 on grant-window days, Z_fd = firm-year fixed effects and day-of-week controls
 - In code, compute phi(z)/(1 - Phi(z)) as norm.pdf(z) / norm.sf(z) for numerical stability
 
+## Resolved items
+Source: KPSS replication kit, Code/FilterReturnsCreateFirmMeasures.do and Code/PatentValueCites.do
+1. Window return: compounded, R = (1+r0)(1+r1)(1+r2) - 1, using market-adjusted daily returns; a missing daily return is set to 0.
+2. Noise: sigma_eps = (daily volatility of the firm-year) x sqrt(3).
+3. delta: a single constant for all firms and years, delta = 1 - exp(-0.0146289), about 0.0145. Use this constant for the replication. As an extra check, also re-estimate gamma on 2017-2024 with the volatility regression and report it next to 0.0146.
+4. Approval adjustment: divide by (1 - 0.55) = 0.45. The published paper has a typo here.
+5. Real dollars: value in millions = E[v|R] x market cap in dollars / 1,000,000 x 100 / CPI of the grant year, where CPI is the annual average of CPIAUCSL (base 1982-84 = 100).
+6. Divide by the number of patents the same permno received on the same issue date.
+
 ## OPEN items
 These must come from the paper or the authors' replication kit, never from memory. Quote the page or file when you resolve one.
-1. Window return R: summed or compounded
-2. Exact estimation of sigma_eps: which days, whether event days are excluded, how it is scaled to 3 days
-3. Mapping from gamma to delta, and whether delta varies by year
-4. Approval adjustment value
-5. Deflator and base year used for xi_real
-6. Minimum trading days required per firm-year
+1. Exact market adjustment of daily returns (paper footnote 8). Default until resolved: daily return minus vwretd.
+2. Exact daily volatility computation: which days, whether grant-window days are excluded. Default until resolved: standard deviation of the firm-year's daily market-adjusted returns, EXCLUDING grant-window days. (History: first tried excluding, then switched to including all days because excluding was dropping ~74% of 2018 events, concentrated in the most prolific filers, since firms with near-weekly grants exclude most of the year's trading days this way. But a 2018 side-by-side showed excluding-with-a-low-minimum (see item 3) keeps nearly as many patents AND tracks KPSS's own numbers more closely: median ratio ours/theirs dropped from 1.075 to 1.039 (nominal) and 1.103 to 1.065 (real), for a very small correlation cost (0.9976 -> 0.9959). Reasoning: a grant-window day has slightly elevated variance from the patent news itself, which inflates sigma_eps and biases the value estimate up if included. Switched back to excluding.)
+3. Minimum trading days required per firm-year. Default until resolved: at least 20 trading days (not 100 — a 100-day minimum combined with excluding grant-window days was the actual cause of the 74% drop above; 20 is low enough that near-weekly filers still clear it while grant-window days stay excluded). 2018 check: 104,718 patents kept at min=100/include-window vs. 104,843 at min=20/exclude-window — almost identical coverage, so the minimum itself was never the real constraint once window-exclusion was removed from the equation.
+
+Known remaining differences vs. the authors' numbers (2018 check, min=20/exclude-window): our nominal values run about 4% higher on average (likely a market-cap timing or market-index convention difference) and our real (CPI-deflated) values run about 2.5% higher again on top of that (likely a CPI series or timing difference) — not yet tracked down to a specific cause.
 
 ## Rules
 - Work on one step at a time. Do not start a step until Franko says so.
