@@ -1,5 +1,17 @@
 # Step 1 estimator — running notes
 
+## Summary of Step 1 (final numbers)
+
+- **877,009 of 880,124 patents valued (99.6%)**, 2017-2024.
+- **Log correlation with the authors' numbers: 0.995** (both xi_nominal and xi_real).
+- **Per-year correlation: 0.994-0.997**, stable across every year 2017-2024.
+- **Median ratio (ours/theirs): 0.947 nominal, 0.979 real** — bounces above and below 1.0 year to year rather than drifting in one direction (full breakdown in `reports/per_year_validation_2017_2024.csv`).
+- **2005 original-sample check: 0.996 correlation on 100% of patents kept** — same range as 2017-2024, no sign the estimator behaves differently on the paper's own sample period.
+- **Unbiasedness simulation** (true signal-to-noise ratio set to exactly match the constant delta used in the pipeline): average estimate within 0.4% of the average true value (mean_ratio ~1.004), with a deliberately low correlation (~0.08) for any single estimate — expected, since delta ~0.0145 means one patent's 3-day return is almost all noise; the estimator is calibrated to be right on average, not patent-by-patent.
+- **Known, unresolved differences**: nominal values run ~4% higher than KPSS's own on average (likely a market-cap timing or market-index convention difference), and real (CPI-deflated) values run an additional ~2.5% higher on top of that (likely a CPI series or timing difference). Neither has been tracked down to a specific cause yet.
+
+Full history and decisions below.
+
 ## Checkpoint 1: plan (2026-12-05)
 
 Function design for `src/estimator.py`, one per sub-step:
