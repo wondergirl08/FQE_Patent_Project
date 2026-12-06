@@ -131,7 +131,7 @@ def run_backtest(
     patents = attach_permco(patents, match_path, log=log)
     patents = patent_entry_month(patents)
 
-    mktcap = permco_market_cap_panel(msf)
+    mktcap = permco_market_cap_panel(msf, log=log)
     universe = point_in_time_codes(msenames, mktcap)
     universe = apply_universe_filters(universe, log=log)
 

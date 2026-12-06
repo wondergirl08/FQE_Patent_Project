@@ -55,4 +55,6 @@ Does a firm's recent patent value, measured with the Kogan, Papanikolaou, Seru, 
 - **2026-12-06 — Pilot correction.** The "Pilot (already completed)" section's claimed 100-patent random sample never actually ran: the `issue_date` parse used an incorrect date format, producing all-missing dates and a runtime error before any output was produced. The Step 1 pilot on 2018 grants (`docs/step1_estimator_notes.md`, Checkpoint 3) replaced it as the actual pilot validation for this project.
 - **2026-12-06 — Permco market cap.** Market cap = `abs(prc) * shrout`, summed over whichever permnos ARE available in `msf` per permco. `msf` was pulled filtered to patent-bearing permnos only, so an unpatented sibling share class, if any, is invisible to us and permco market cap is a lower bound for such firms; the measurable overlap in the data we do have is small (9 of 3,386 permcos), but the fully-invisible case can't be sized with current data.
 
-All of the above were decided and logged before any backtest was run, consistent with the Run rule above.
+All entries above this line were decided and logged before any backtest was run.
+
+- **2026-12-06**: during the main run, the code crashed on rows with missing prc or shrout in msf before producing any output. Fix: drop those rows, as already specified in CLAUDE.md's cleaning rules. The run was then completed once.

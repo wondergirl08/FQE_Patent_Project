@@ -1,8 +1,36 @@
 import numpy as np
 import pandas as pd
 
-from src.portfolios import assign_deciles, delisting_adjusted_return, long_short_returns
+from src.portfolios import assign_deciles, delisting_adjusted_return, long_short_returns, permco_market_cap_panel
 from src.signal import patent_entry_month, trailing_signal
+
+
+# ---------------------------------------------------------------------------
+# Regression: a permco-month where every permno has missing prc/shrout must
+# not crash (found running on real data: idxmax() on an all-NaN group raises)
+# ---------------------------------------------------------------------------
+
+def test_market_cap_panel_handles_missing_prc_shrout():
+    msf = pd.DataFrame(
+        {
+            "permno": [1, 2, 3],
+            "permco": [1, 2, 2],
+            "date": [pd.Timestamp("2020-06-30")] * 3,
+            "ret": [0.01, 0.02, 0.02],
+            "retx": [0.01, 0.02, 0.02],
+            "prc": [np.nan, 10.0, np.nan],
+            "shrout": [100.0, 50.0, np.nan],
+        }
+    )
+    log = {}
+    panel = permco_market_cap_panel(msf, log=log)
+    # permco 1 is entirely missing prc -> dropped, not crashed
+    assert 1 not in panel["permco"].values
+    # permco 2 has one usable permno -> kept, using that one
+    row = panel[panel["permco"] == 2].iloc[0]
+    assert row["primary_permno"] == 2
+    assert np.isclose(row["market_cap"], 10.0 * 50.0)
+    assert log["permco_market_cap_dropped_missing_or_zero_prc_shrout"] == 2
 
 
 # ---------------------------------------------------------------------------

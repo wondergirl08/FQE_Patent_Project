@@ -85,3 +85,77 @@ Also ran a one-off smoke test of the full `run_backtest` orchestrator on tiny sy
 Changed `delisting_adjusted_return` in `src/portfolios.py`: when `delret` is missing and `delactiontype != "GDR"`, use 0 (keep the stock at its regular return for that month) instead of leaving the combined return unresolved. Reasoning: a non-performance-related delisting (merger, exchange move, liquidation) with no reported delisting return has no evidence of an extra price impact beyond the already-captured regular return, unlike the GDR case where -30% is a deliberate proxy for an assumed-bad outcome. These rows are still returned in `flagged_df` for visibility — nothing is silently hidden, it's just no longer excluded from the return series. Updated `test_delisting_missing_delret_non_gdr_is_flagged_not_guessed` to `test_delisting_missing_delret_non_gdr_uses_zero_keeps_regular_return`. Re-ran the full suite: all 16 tests still pass (7 Step 1 + 9 Step 2).
 
 Note: PROTOCOL.md's existing delisting-rule deviation entry doesn't mention this non-GDR sub-case explicitly — leaving that entry as-is unless Franko wants it expanded, since "ask before changing PROTOCOL.md" applies here too.
+
+(Update: Franko added this sentence to PROTOCOL.md's delisting deviation himself before the Checkpoint 2 commit: "A missing delisting return on any other delisting type (merger, exchange move, liquidation) is set to 0, keeping the stock's regular return." Committed in `5dfb6351` "Freeze Step 2 code before the main backtest run", pushed to origin/main.)
+
+## Bug found running on real data (2026-12-06)
+
+`permco_market_cap_panel` crashed (`KeyError: '[nan] not in index'`) the first time it ran on real `msf` data: `idxmax()` on a permco-month group where every permno has a missing `prc`/`shrout` returns NaN as the index, which then fails the `.loc` lookup. Root cause: `msf` has 3,355 rows with missing `prc` and 820 with missing `shrout` — not something the fake-data tests exercised. Fixed by dropping rows with missing or zero `prc`/`shrout` before computing market cap (CLAUDE.md's existing "Data cleaning rules" already called for this; the Step 2 code just hadn't applied it yet), logged as `permco_market_cap_dropped_missing_or_zero_prc_shrout`. Added a regression test (`test_market_cap_panel_handles_missing_prc_shrout`) confirming a permco where every permno is missing gets dropped cleanly rather than crashing. Full suite: 17 passed (7 Step 1 + 10 Step 2).
+
+## Checkpoint 3: the main run (2026-12-06)
+
+Ran all 4 combinations (`xi_own`/`xi_real` x value/equal-weighted) on the real data, `start=2017-12-31` (first signal) through `end=2024-11-30` (last formation month, holding return realized Dec 2024) — this produces holding-period returns for exactly Jan 2018 through Dec 2024, 84 months, matching PROTOCOL.md's test period.
+
+**Requested checks:**
+- **Months with too few eligible firms: 0** (`assign_deciles_dropped_thin_months: 0`, all 4 runs). Every one of the 84 months had at least `min_firms=10` eligible firms to form deciles.
+- **First signal coverage:** confirmed directly — `entry_month` in the patents data starts at **2017-02-28** (not January), because a January 2017 grant would need a December 2016 grant to produce a January entry, and the data starts in 2017. So the trailing-12-month signal at **end of Dec 2017** only sums entries from Feb-Dec 2017 — **11 months of patent entries, not 12** — before the window is calendar-complete from Jan 2019 onward (once a full 12 months of 2017-2018+ entries exist). This affects only the very first signal date; it's a known, minor edge effect of "data starts in 2017," not a bug.
+
+**Drop funnel (same for all 4 runs — weighting/value_col don't affect it):**
+- `permco_market_cap_dropped_missing_or_zero_prc_shrout`: 3,355 msf rows
+- `universe_filter_dropped`: 90,426 of 244,084 permco-months (share code / exchange code / price filter)
+- `trailing_signal_dropped_missing_market_cap`: 5,292 permco-months with patents but no market cap that month
+- `eligible_dropped_not_in_universe`: 43,150 permco-months with a signal but failing the universe filter
+- `delisting_events_matched`: 779 (all of them); 15 missing-delret GDR got -30%, 1 missing-delret non-GDR got 0
+- `holding_returns_*_missing_realized_return`: 22 (assigned to a decile at t but no realized return found at t+1)
+- **Final: 84 long-short months** (Jan 2018 - Dec 2024) for every one of the 4 runs.
+
+### Primary result: xi_own, value-weighted
+
+| Decile | Mean monthly return |
+|---|---|
+| 1 (lowest signal) | 0.790% |
+| 2 | 0.572% |
+| 3 | 0.935% |
+| 4 | 0.773% |
+| 5 | 1.120% |
+| 6 | 0.883% |
+| 7 | 0.681% |
+| 8 | 1.230% |
+| 9 | 1.638% |
+| 10 (highest signal) | 1.328% |
+
+**Long-short (10 minus 1):** mean = **0.537%/month**, Newey-West (6 lag) **t = 1.19** (n=84) — not statistically significant on its own.
+
+**FF5 + momentum spanning regression** (n=84):
+
+| | Coefficient | NW t-stat |
+|---|---|---|
+| **alpha** | **+0.60%/month (~7.25%/yr)** | **+2.14** |
+| Mkt-RF | +0.079 | +1.07 |
+| SMB | -0.397 | -2.19 |
+| HML | -0.319 | -3.29 |
+| RMW | -0.387 | -2.17 |
+| CMA | -0.507 | -2.60 |
+| Mom | -0.543 | -4.94 |
+
+Chart: `reports/long_short_cumulative_xi_own_value.png`.
+
+### Secondary results (pre-specified)
+
+| Run | Long-short mean/mo | NW t | Alpha/mo | Alpha NW t |
+|---|---|---|---|---|
+| xi_own, equal-weighted | 0.714% | 1.29 | +0.69% | +1.49 |
+| xi_real, value-weighted | 1.009% | 2.00 | +1.01% | +3.04 |
+| xi_real, equal-weighted | 0.730% | 1.50 | +0.69% | +1.62 |
+
+Charts: `reports/long_short_cumulative_xi_own_equal.png`, `reports/long_short_cumulative_xi_real_value.png`, `reports/long_short_cumulative_xi_real_equal.png`.
+
+### Plain-words interpretation (reported as-is, per the Run rule)
+
+The raw long-short return (just "top decile minus bottom decile, no adjustment") is **not** statistically significant for the primary xi_own/value-weighted spec (t=1.19) — on its own, buying high-signal firms and shorting low-signal firms doesn't clear the usual significance bar.
+
+But once that spread is run through the FF5+momentum regression, a **statistically significant positive alpha emerges (t=2.14)**, and it's *bigger* in annualized terms (~7.25%/yr) than the raw spread. That combination — insignificant raw spread, significant alpha — makes sense together: the regression's negative loadings on SMB, HML, RMW, CMA, and especially Momentum (all loadings negative, Momentum's t=-4.94) show the long-short portfolio has been *tilted against* several factors that were themselves doing well or poorly over this period. Once the regression nets out that drag, what's left (the alpha) is larger and clearer than the raw number suggested. In plain terms: patent-value exposure alone doesn't look like a free lunch, but once you control for what kind of stocks (size, value, profitability, investment, momentum tilt) the strategy happened to hold, there's a positive return left over that those factors don't explain.
+
+The pattern holds up, and gets stronger, under xi_real (the authors' own numbers): alpha t=3.04, the strongest of the four runs. That's a reassuring cross-check — our own re-estimated values and the published ones point the same direction, with xi_real actually a bit more significant. The equal-weighted versions are weaker (alpha t~1.5 for both), suggesting the effect leans on larger/more liquid names rather than being spread evenly across the whole universe, though the loadings on Mkt-RF turn notably more positive under equal-weighting too (consistent with equal-weighting pulling in more small, higher-beta names).
+
+None of this was cherry-picked after the fact — all 4 runs, the full decile table, and both the raw spread and the spanning regression are reported together, exactly as PROTOCOL.md's Run rule requires. Per that rule, this is the single run: no changes to the signal, window, filters, or weighting will be made now that results have been seen.

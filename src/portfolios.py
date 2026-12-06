@@ -12,16 +12,25 @@ MIN_PRICE = 5.0
 N_DECILES = 10
 
 
-def permco_market_cap_panel(msf):
+def permco_market_cap_panel(msf, log=None):
     """Permno-level market cap per month, summed to permco; also the
     "primary" permno per permco-month (largest market cap that month),
     used to represent price and exchange/share codes (PROTOCOL.md
     Deviations: permco market cap is a lower bound for firms with an
     unpatented sibling share class we never pulled).
+
+    Rows with missing or zero prc/shrout are dropped before computing
+    market cap (CLAUDE.md "Data cleaning rules"), logged by count.
     """
     m = msf.copy()
     m["date"] = pd.to_datetime(m["date"])
     m["month_end"] = m["date"] + pd.offsets.MonthEnd(0)
+
+    n_before = len(m)
+    m = m[m["prc"].notna() & m["shrout"].notna() & (m["prc"] != 0) & (m["shrout"] != 0)].copy()
+    if log is not None:
+        log["permco_market_cap_dropped_missing_or_zero_prc_shrout"] = n_before - len(m)
+
     m["market_cap"] = m["prc"].abs() * m["shrout"]
 
     agg = m.groupby(["permco", "month_end"])["market_cap"].sum().reset_index()
