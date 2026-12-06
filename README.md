@@ -55,6 +55,7 @@ Replication of the Kogan, Papanikolaou, Seru and Stoffman (2017, *QJE*) patent v
 3. Run Step 1: `python3 -c "from src.estimator import run_estimator; run_estimator(2017, 2024, out_path='data/processed/patent_values.csv')"`
 4. Run Step 2 with `src/backtest.py`'s `run_backtest` (see `docs/step2_backtest_notes.md` for the exact call used for the main result).
 5. Run the tests: `pytest tests/`
+6. For Step 3, copy `.env.example` to `.env` and add your own free USPTO Open Data Portal API key.
 
 **CRSP data was accessed through WRDS and is not included in this repository.** `data/` is git-ignored; see `CLAUDE.md` for the exact file list this code expects.
 

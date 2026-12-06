@@ -8,7 +8,7 @@ Core idea: the dollar value of a patent can be measured from the stock market's 
 This is an FQE (Baruch College club) Alternative Data Desk project with three steps:
 1. Step 1, Estimator: replicate the KPSS method and produce our own dollar value for every patent granted 2017-2024. Validate against the authors' published values (xi_real).
 2. Step 2, Backtest: build a monthly firm-level signal from our patent values and test a long-short decile strategy, including whether its alpha survives the Fama-French 5 factors plus momentum.
-3. Step 3, Future work, NOT in the current deadline: a live pipeline that values new patents each week and trades on them.
+3. Step 3, Live pipeline prototype: now in scope (as of 2026-12-06). A small forward-looking prototype on a ~20-firm watchlist, separate from the frozen Step 2 test and making no performance claims.
 
 Research question: does a firm's recent patent value predict its future stock returns after controlling for standard risk factors?
 
@@ -76,8 +76,8 @@ Follows PROTOCOL.md, except the signal uses our estimates (xi_own) and not xi_re
 ## Why the spanning test
 Patent-heavy firms tend to be large, profitable growth firms, so the long-short return could just be exposure to known factors. Regressing long-short monthly returns on the Fama-French 5 factors (market, size, value, profitability, investment) plus momentum separates the two. Each slope shows how much the portfolio behaves like that factor. The intercept (alpha) is the return the factors cannot explain. A significant positive alpha means the patent signal is new information; alpha near zero means the factors span the strategy and the signal is redundant. This also decides whether Step 3 is worth building.
 
-## Step 3: Future work (do not build now)
-A live version: pull each Tuesday's new grants (USPTO Bulk Datasets API), match to firms, estimate each patent's value once its 3-day window closes, update the signal, rebalance monthly.
+## Step 3: Live pipeline prototype (in scope as of 2026-12-06)
+A small prototype, not a production system: a ~20-firm watchlist of large, frequent patent filers, matched to USPTO assignee-name variants by a hand-made table (standing in for the general name-matching problem). Pulls the most recent few weeks of grants for those assignees from the USPTO Open Data Portal API, values them with the Step 1 estimator (same delta, same approval adjustment) using current market cap from yfinance (labeled approximate — not CRSP), and ranks the watchlist into long/short/hold for this week. Output: `reports/step3_live_example.csv` plus `docs/step3_live_design.md` (design credited to Jannatul/Jami). No backtest, no trading, no performance claims — see docs/step3_live_design.md for limits and what a full version would need.
 
 ## Key equations (KPSS 2017, Section II.D)
 - Eq 2: R_j = v_j + eps_j. R = 3-day idiosyncratic return, v = patent value as a share of the firm, eps = noise

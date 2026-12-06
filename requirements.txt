@@ -5,3 +5,5 @@ statsmodels==0.14.5
 matplotlib==3.10.6
 pytest==8.4.2
 wrds
+python-dotenv
+yfinance
