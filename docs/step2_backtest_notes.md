@@ -1,5 +1,7 @@
 # Step 2 signal/backtest — running notes
 
+Notation: see the Notation section in README.md (xi_own = ξ^own, xi_real = ξ^KPSS, xi_nominal = ξ^KPSS_nom).
+
 ## Checkpoint 1: plan (2026-12-06)
 
 ### Data check before planning
@@ -159,3 +161,20 @@ But once that spread is run through the FF5+momentum regression, a **statistical
 The pattern holds up, and gets stronger, under xi_real (the authors' own numbers): alpha t=3.04, the strongest of the four runs. That's a reassuring cross-check — our own re-estimated values and the published ones point the same direction, with xi_real actually a bit more significant. The equal-weighted versions are weaker (alpha t~1.5 for both), suggesting the effect leans on larger/more liquid names rather than being spread evenly across the whole universe, though the loadings on Mkt-RF turn notably more positive under equal-weighting too (consistent with equal-weighting pulling in more small, higher-beta names).
 
 None of this was cherry-picked after the fact — all 4 runs, the full decile table, and both the raw spread and the spanning regression are reported together, exactly as PROTOCOL.md's Run rule requires. Per that rule, this is the single run: no changes to the signal, window, filters, or weighting will be made now that results have been seen.
+
+## EXPLORATORY: rank-weighted long-short (CLAUDE.md Step 2 item 10b) (2026-12-06)
+
+**This is an exploratory test, not part of the frozen main result above.** PROTOCOL.md's Run rule applies to the decile value-weighted test only; this was pre-specified as an exploratory follow-up and is reported separately, after the main result, without changing it.
+
+Method (CLAUDE.md item 10b): each month, rank eligible firms on the `xi_own` signal; weight = rank - average rank; scale so the positive (long) weights sum to +1 and the negative (short) weights sum to -1. Same universe, filters, dates, and holding rule as the main test (reused the exact same `trailing_signal` / universe-filter / delisting-adjustment functions, same `eligible` panel of 80,093 permco-months, same Jan 2018 - Dec 2024 period, same 22 holding-return lookups missing). Implemented in `src.portfolios.rank_weighted_long_short_returns`, tested in `tests/test_step2.py`.
+
+| | Rank-weighted (exploratory) | Main: value-weighted decile 10-1 |
+|---|---|---|
+| Monthly mean | 0.476% | 0.537% |
+| Newey-West t (raw) | **1.93** | 1.19 |
+| FF5+momentum alpha/mo | 0.38% (~4.60%/yr) | 0.60% (~7.25%/yr) |
+| Alpha Newey-West t | 1.81 | **2.14** |
+
+Chart: `reports/rank_weighted_cumulative_exploratory.png` (filename and title both say EXPLORATORY).
+
+**In plain words:** the rank-weighted version tells the same basic story as the main decile test — positive raw return, positive alpha, both driven by the same negative tilt against momentum (Mom loading -0.185, t=-2.33, vs -0.543, t=-4.94 in the main test). The raw spread is actually *more* significant here (t=1.93 vs 1.19) since rank-weighting uses every eligible firm's signal strength instead of only the top/bottom decile, giving more statistical power to the raw number. But the alpha is a bit *weaker* (t=1.81 vs 2.14) — using signal strength directly, rather than a sharp top/bottom cutoff, pulls in some of the eligible universe closer to the middle, diluting the pure extreme-decile effect a little. Both tests point the same direction; neither contradicts the other, and the main result (decile, value-weighted) is unchanged.

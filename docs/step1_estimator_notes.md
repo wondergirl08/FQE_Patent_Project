@@ -1,5 +1,7 @@
 # Step 1 estimator — running notes
 
+Notation: see the Notation section in README.md (xi_own = ξ^own, xi_real = ξ^KPSS, xi_nominal = ξ^KPSS_nom).
+
 ## Summary of Step 1 (final numbers)
 
 - **877,009 of 880,124 patents valued (99.6%)**, 2017-2024.
