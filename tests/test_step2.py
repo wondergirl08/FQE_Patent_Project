@@ -1,0 +1,190 @@
+import numpy as np
+import pandas as pd
+
+from src.portfolios import assign_deciles, delisting_adjusted_return, long_short_returns
+from src.signal import patent_entry_month, trailing_signal
+
+
+# ---------------------------------------------------------------------------
+# a. A patent granted in March never enters the signal before end of April
+# ---------------------------------------------------------------------------
+
+def test_march_grant_enters_at_end_of_april():
+    patents = pd.DataFrame({"issue_date": [pd.Timestamp("2020-03-15")]})
+    out = patent_entry_month(patents)
+    assert out.loc[0, "entry_month"] == pd.Timestamp("2020-04-30")
+
+
+def test_patent_not_in_signal_before_its_entry_month():
+    patents = pd.DataFrame(
+        {
+            "permco": [1],
+            "issue_date": [pd.Timestamp("2020-03-15")],
+            "value": [10.0],
+        }
+    )
+    patents = patent_entry_month(patents)
+
+    market_cap = pd.DataFrame(
+        {
+            "permco": [1, 1, 1],
+            "month_end": [pd.Timestamp("2020-03-31"), pd.Timestamp("2020-04-30"), pd.Timestamp("2020-05-31")],
+            "market_cap": [1000.0, 1000.0, 1000.0],
+        }
+    )
+    month_ends = market_cap["month_end"].tolist()
+
+    signal = trailing_signal(patents, market_cap, month_ends)
+
+    # not yet entered at end of March (its grant month)
+    assert signal[signal["month_end"] == pd.Timestamp("2020-03-31")].empty
+    # entered by end of April (the month after the grant month)
+    row = signal[signal["month_end"] == pd.Timestamp("2020-04-30")]
+    assert len(row) == 1
+    assert row.iloc[0]["numerator"] == 10.0
+    # still in the trailing window in May
+    row_may = signal[signal["month_end"] == pd.Timestamp("2020-05-31")]
+    assert len(row_may) == 1
+    assert row_may.iloc[0]["numerator"] == 10.0
+
+
+# ---------------------------------------------------------------------------
+# c. Firms with no patents are excluded from the signal (not zero-signal)
+# ---------------------------------------------------------------------------
+
+def test_firm_with_no_patents_is_excluded_not_zero():
+    patents = pd.DataFrame(
+        {
+            "permco": [1],
+            "issue_date": [pd.Timestamp("2020-01-10")],
+            "value": [5.0],
+        }
+    )
+    patents = patent_entry_month(patents)
+
+    # permco 2 has market cap but never shows up in the patents table at all
+    market_cap = pd.DataFrame(
+        {
+            "permco": [1, 2],
+            "month_end": [pd.Timestamp("2020-06-30"), pd.Timestamp("2020-06-30")],
+            "market_cap": [1000.0, 2000.0],
+        }
+    )
+
+    signal = trailing_signal(patents, market_cap, [pd.Timestamp("2020-06-30")])
+
+    assert set(signal["permco"]) == {1}
+    assert 2 not in signal["permco"].values
+
+
+# ---------------------------------------------------------------------------
+# b. Delisting return combined correctly
+# ---------------------------------------------------------------------------
+
+def test_delisting_return_combined_with_known_delret():
+    msf = pd.DataFrame(
+        {"permno": [1], "date": [pd.Timestamp("2021-05-31")], "ret": [0.05], "permco": [1], "retx": [0.05], "prc": [10.0], "shrout": [100.0]}
+    )
+    delist = pd.DataFrame(
+        {
+            "permno": [1],
+            "delistingdt": [pd.Timestamp("2021-05-15")],
+            "delret": [-0.10],
+            "delactiontype": ["GDR"],
+        }
+    )
+    returns, flagged = delisting_adjusted_return(msf, delist)
+    combined = returns.loc[returns["permno"] == 1, "return"].iloc[0]
+    expected = (1 + 0.05) * (1 - 0.10) - 1
+    assert np.isclose(combined, expected)
+    assert flagged.empty
+
+
+def test_delisting_missing_delret_gdr_uses_minus_30_percent():
+    msf = pd.DataFrame(
+        {"permno": [1], "date": [pd.Timestamp("2021-05-31")], "ret": [0.02], "permco": [1], "retx": [0.02], "prc": [10.0], "shrout": [100.0]}
+    )
+    delist = pd.DataFrame(
+        {
+            "permno": [1],
+            "delistingdt": [pd.Timestamp("2021-05-15")],
+            "delret": [np.nan],
+            "delactiontype": ["GDR"],
+        }
+    )
+    returns, flagged = delisting_adjusted_return(msf, delist)
+    combined = returns.loc[returns["permno"] == 1, "return"].iloc[0]
+    expected = (1 + 0.02) * (1 - 0.30) - 1
+    assert np.isclose(combined, expected)
+    assert flagged.empty
+
+
+def test_delisting_missing_delret_non_gdr_uses_zero_keeps_regular_return():
+    msf = pd.DataFrame(
+        {"permno": [1], "date": [pd.Timestamp("2021-05-31")], "ret": [0.02], "permco": [1], "retx": [0.02], "prc": [10.0], "shrout": [100.0]}
+    )
+    delist = pd.DataFrame(
+        {
+            "permno": [1],
+            "delistingdt": [pd.Timestamp("2021-05-15")],
+            "delret": [np.nan],
+            "delactiontype": ["MER"],
+        }
+    )
+    returns, flagged = delisting_adjusted_return(msf, delist)
+    combined = returns.loc[returns["permno"] == 1, "return"].iloc[0]
+    assert np.isclose(combined, 0.02)  # delret treated as 0, regular return kept
+    assert len(flagged) == 1  # still reported for visibility
+    assert flagged.iloc[0]["delactiontype"] == "MER"
+
+
+# ---------------------------------------------------------------------------
+# d. Deciles assigned correctly
+# ---------------------------------------------------------------------------
+
+def test_deciles_assigned_correctly():
+    n = 20
+    signal_panel = pd.DataFrame(
+        {
+            "permco": range(1, n + 1),
+            "month_end": [pd.Timestamp("2020-06-30")] * n,
+            "signal": range(1, n + 1),  # permco i has signal i
+        }
+    )
+    out = assign_deciles(signal_panel, min_firms=10)
+
+    assert set(out["decile"].unique()) == set(range(1, 11))
+    # 20 firms into 10 deciles -> 2 firms per decile
+    assert (out["decile"].value_counts() == 2).all()
+    # highest signal (permco 20) in decile 10; lowest (permco 1) in decile 1
+    assert out.loc[out["permco"] == 20, "decile"].iloc[0] == 10
+    assert out.loc[out["permco"] == 1, "decile"].iloc[0] == 1
+
+
+def test_month_with_too_few_firms_is_skipped():
+    signal_panel = pd.DataFrame(
+        {
+            "permco": range(1, 6),
+            "month_end": [pd.Timestamp("2020-06-30")] * 5,
+            "signal": range(1, 6),
+        }
+    )
+    out = assign_deciles(signal_panel, min_firms=10)
+    assert out.empty
+
+
+# ---------------------------------------------------------------------------
+# e. Long-short = top minus bottom
+# ---------------------------------------------------------------------------
+
+def test_long_short_is_top_minus_bottom():
+    decile_returns = pd.DataFrame(
+        {
+            "month_end": [pd.Timestamp("2020-06-30")] * 3,
+            "decile": [1, 5, 10],
+            "return": [-0.02, 0.01, 0.05],
+        }
+    )
+    ls = long_short_returns(decile_returns)
+    assert len(ls) == 1
+    assert np.isclose(ls.iloc[0]["return"], 0.05 - (-0.02))

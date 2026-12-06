@@ -31,12 +31,18 @@ All files below are in data/FQE_Patent_Project/.
 - msf_2017_2024.csv: permno, permco, date, ret, retx, prc, shrout (monthly, patent firms only)
 - msenames_all.csv: permno, namedt, nameendt, shrcd, exchcd
 - CPIAUCSL.csv: CPI from FRED, base 1982-84 = 100. This file is annual (one row per year), not monthly.
+- delist_2017_2024_ciz.csv: CRSP delisting data in the new CIZ format, 779 rows, 2017-2024. All 22 variables: delactiontype, permno, delistingdt, primaryexch, nasdissuno, siccd, deldtprc, deldtprcflg, delstatustype, delreasontype, delpaymenttype, delpermno, delpermco, delret, delretmisstype, delnextdt, delnextprc, delnextprcflg, delamtdt, deldivamt, deldistype, deldlydt. (Step 2 only.) See "CIZ delisting mapping" below for how this replaces the old dlstcd/dlret columns.
+- F-F_Research_Data_5_Factors_2x3.csv: Fama-French 5 factors, columns Mkt-RF, SMB, HML, RMW, CMA, RF, in percent. Monthly rows first (date as YYYYMM, e.g. 196307-202609), then an "Annual Factors" header, then annual rows (date as YYYY). (Step 2 only.)
+- F-F_Momentum_Factor.csv: momentum factor, column Mom, in percent. Same layout as the 5-factor file: monthly rows (YYYYMM, 192701-202609) then an "Annual Factors" section with yearly rows (YYYY). Missing data is coded -99.99 or -999, not blank. (Step 2 only.)
 
-## Data still needed
-From WRDS (Jami):
-- CRSP delisting msedelist_2017_2024.csv: permno, dlstdt, dlret, dlstcd (Step 2)
-Free downloads (Franko):
-- Fama-French 5 factors (2x3) and Momentum, monthly, Jan 2018 to Dec 2024, from Ken French's data library (Step 2 only)
+## CIZ delisting mapping
+`delist_2017_2024_ciz.csv` is CRSP's newer format and has no `dlstcd` or `dlret` column — PROTOCOL.md's old rule ("performance-related delistings, old codes 500-599, get -30% when delret is missing") needs restating in the new columns:
+- The old numeric `dlstcd` ranges become two CIZ columns: `delactiontype` (broad category: MER=merger, GEX=exchange move, GLI=liquidation, GDR=dropped) and `delreasontype` (a detailed sub-reason, only populated when delactiontype=GDR; for MER/GEX/GLI it's just UNAV since no finer reason applies).
+- **`delactiontype == "GDR"` is the CIZ equivalent of the old "500-599" bucket** — being dropped by the exchange for failing to meet requirements, which is exactly the performance-related case the old rule targeted. In our 2017-2024 file, every GDR row has a specific `delreasontype` (FING, BKPY, CORQ, DELQ, INSC, DERE, EQRQ, PUBI, INSF, DEEX, MVOT, SERQ, SHLD, or VIO — things like bankruptcy, insufficient capital, failure to meet financial/equity guidelines, rule violations); MER/GEX/GLI rows are mergers, exchange moves, and liquidations, which are NOT what the old rule meant by "performance-related."
+- So the restated rule: **when `delactiontype == "GDR"` and `delret` is missing, use -30%.** In this file that's 15 of 779 rows (one more missing-delret row is `delactiontype == "GLI"`, a liquidation — outside the old rule's intent, so it should NOT automatically get -30%; flag it instead and ask rather than guessing).
+- `delretmisstype` (DM/DG/DP on the missing-delret rows here, MV on a few non-missing ones) is CRSP's own flag for why/how `delret` is or isn't populated; treat it as informational, not as the trigger for the -30% rule.
+
+This mapping is from reading the file's own columns and cross-tabulating delactiontype against delreasontype, not from CRSP's official CIZ documentation (not available here) — treat it as a reasonable working interpretation to sanity-check against the actual CRSP docs before Step 2 relies on it. **Confirmed** by the old `dlstcd` numeric structure: first digit 2 = merger, 3 = exchange, 4 = liquidation, 5 = dropped — matching delactiontype's MER/GEX/GLI/GDR one-for-one, so GDR = the old 500s bucket is correct, not just an inference from this file alone.
 
 ## Step 1: Estimator
 1. Events: patents in KPSS_2025.csv granted 2017-2024 with a permno. Grant date = issue_date (grants happen on Tuesdays). Count patents per permno per grant date.
