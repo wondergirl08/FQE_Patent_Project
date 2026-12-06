@@ -296,17 +296,19 @@ def firm_signal(valued_patents, shares_outstanding, latest_price):
     """Sum of approx_value_dollars over the trailing 12-month window,
     divided by TODAY's market cap (current price x current shares) -- the
     ranking denominator, separate from each patent's own day-before-grant
-    market cap used in value_patents.
+    market cap used in value_patents. Both dollar figures are approximate
+    (see docs/step3_live_design.md) -- labeled as such in their column
+    names, not just in prose.
     """
     agg = (
         valued_patents.groupby("ticker")
-        .agg(n_new_patents=("patent_num", "count"), total_value=("approx_value_dollars", "sum"))
+        .agg(n_new_patents=("patent_num", "count"), total_value_approx_usd=("approx_value_dollars", "sum"))
         .reset_index()
     )
-    agg["current_market_cap"] = agg["ticker"].map(
+    agg["current_market_cap_approx_usd"] = agg["ticker"].map(
         lambda t: (latest_price.get(t, np.nan) or np.nan) * (shares_outstanding.get(t) or np.nan)
     )
-    agg["signal"] = agg["total_value"] / agg["current_market_cap"]
+    agg["signal"] = agg["total_value_approx_usd"] / agg["current_market_cap_approx_usd"]
     return agg
 
 
@@ -315,7 +317,10 @@ def rank_and_recommend(watchlist_tickers, signal_df, top_frac=0.25):
     top/bottom quarter -> long/short, the rest -> hold. Tickers with zero
     patents in the window get no rank and are reported as "hold (no
     signal)" -- the same "excluded from the sort, not the bottom" rule as
-    Step 2.
+    Step 2. The long/short call is based on the signal RATIO (total value
+    / market cap), the same basis Step 2 uses -- not on the raw dollar
+    figures, which are kept in the table for reference but are approximate
+    (see docs/step3_live_design.md).
     """
     ranked = signal_df.sort_values("signal", ascending=False).reset_index(drop=True)
     n = len(ranked)
@@ -332,15 +337,23 @@ def rank_and_recommend(watchlist_tickers, signal_df, top_frac=0.25):
         {
             "ticker": missing,
             "n_new_patents": 0,
-            "total_value": np.nan,
-            "current_market_cap": np.nan,
+            "total_value_approx_usd": np.nan,
+            "current_market_cap_approx_usd": np.nan,
             "signal": np.nan,
             "signal_rank": np.nan,
             "action": "hold (no signal)",
         }
     )
 
-    cols = ["ticker", "n_new_patents", "total_value", "current_market_cap", "signal", "signal_rank", "action"]
+    cols = [
+        "ticker",
+        "n_new_patents",
+        "total_value_approx_usd",
+        "current_market_cap_approx_usd",
+        "signal",
+        "signal_rank",
+        "action",
+    ]
     return pd.concat([ranked[cols], no_signal[cols]], ignore_index=True)
 
 

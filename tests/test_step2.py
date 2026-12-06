@@ -1,7 +1,13 @@
 import numpy as np
 import pandas as pd
 
-from src.portfolios import assign_deciles, delisting_adjusted_return, long_short_returns, permco_market_cap_panel
+from src.portfolios import (
+    assign_deciles,
+    delisting_adjusted_return,
+    long_short_returns,
+    permco_market_cap_panel,
+    rank_weighted_long_short_returns,
+)
 from src.signal import patent_entry_month, trailing_signal
 
 
@@ -216,3 +222,57 @@ def test_long_short_is_top_minus_bottom():
     ls = long_short_returns(decile_returns)
     assert len(ls) == 1
     assert np.isclose(ls.iloc[0]["return"], 0.05 - (-0.02))
+
+
+# ---------------------------------------------------------------------------
+# Exploratory: rank-weighted long-short (CLAUDE.md Step 2 item 10b)
+# ---------------------------------------------------------------------------
+
+def test_rank_weighted_long_short_scales_and_combines_correctly():
+    month = pd.Timestamp("2020-06-30")
+    eligible = pd.DataFrame(
+        {
+            "permco": [1, 2, 3, 4],
+            "primary_permno": [1, 2, 3, 4],
+            "month_end": [month] * 4,
+            "signal": [10, 20, 30, 40],  # ranks 1,2,3,4 -> mean rank 2.5
+        }
+    )
+    returns_by_permno = pd.DataFrame(
+        {
+            "permno": [1, 2, 3, 4],
+            "month_end": [month + pd.offsets.MonthEnd(1)] * 4,
+            "return": [0.01, 0.02, 0.03, 0.04],
+        }
+    )
+
+    out = rank_weighted_long_short_returns(eligible, returns_by_permno)
+    assert len(out) == 1
+
+    # raw weights: -1.5, -0.5, 0.5, 1.5 -> scaled longs sum to +1, shorts to -1
+    # portfolio return = -0.75*0.01 -0.25*0.02 +0.25*0.03 +0.75*0.04 = 0.025
+    assert np.isclose(out.iloc[0]["return"], 0.025)
+
+
+def test_rank_weighted_long_short_drops_missing_realized_return():
+    month = pd.Timestamp("2020-06-30")
+    eligible = pd.DataFrame(
+        {
+            "permco": [1, 2, 3, 4],
+            "primary_permno": [1, 2, 3, 4],
+            "month_end": [month] * 4,
+            "signal": [10, 20, 30, 40],
+        }
+    )
+    # permno 4's return at t+1 is simply absent from the returns panel
+    returns_by_permno = pd.DataFrame(
+        {
+            "permno": [1, 2, 3],
+            "month_end": [month + pd.offsets.MonthEnd(1)] * 3,
+            "return": [0.01, 0.02, 0.03],
+        }
+    )
+    log = {}
+    out = rank_weighted_long_short_returns(eligible, returns_by_permno, log=log)
+    assert log["rank_weighted_missing_realized_return"] == 1
+    assert len(out) == 1  # the other 3 firms still produce a month

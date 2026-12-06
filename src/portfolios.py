@@ -192,3 +192,60 @@ def long_short_returns(decile_returns):
     top = decile_returns[decile_returns["decile"] == N_DECILES].set_index("month_end")["return"]
     bottom = decile_returns[decile_returns["decile"] == 1].set_index("month_end")["return"]
     return (top - bottom).dropna().rename("return").reset_index()
+
+
+def rank_weighted_long_short_returns(eligible, returns_by_permno, log=None):
+    """EXPLORATORY (CLAUDE.md Step 2 item 10b) -- not the frozen main test.
+
+    Each month, rank eligible firms on the signal; weight = rank - average
+    rank; scale so the positive (long) weights sum to +1 and the negative
+    (short) weights sum to -1. Uses signal strength instead of a hard
+    top/bottom-decile cutoff, without letting a few fat-tailed firms
+    dominate -- deliberately NOT (value - mean) / mean weights, since
+    patent values are fat-tailed and that would let a few firms dominate
+    and short most of the universe (CLAUDE.md Step 2 item 10b note).
+
+    `eligible` must be the same (permco, month_end, signal, market_cap,
+    primary_permno) panel used for the main decile test -- same universe,
+    filters, and dates. Returns one row per month: the realized return of
+    this self-financing (net weight 0), dollar-neutral portfolio.
+    """
+    e = eligible.copy()
+    e["rank"] = e.groupby("month_end")["signal"].rank(method="first")
+    mean_rank = e.groupby("month_end")["rank"].transform("mean")
+    raw_weight = e["rank"] - mean_rank
+
+    pos = raw_weight > 0
+    neg = raw_weight < 0
+    pos_sum = raw_weight.where(pos).groupby(e["month_end"]).transform("sum")
+    neg_sum = raw_weight.where(neg).groupby(e["month_end"]).transform("sum")
+
+    e["weight"] = 0.0
+    e.loc[pos, "weight"] = raw_weight[pos] / pos_sum[pos]
+    e.loc[neg, "weight"] = raw_weight[neg] / (-neg_sum[neg])
+
+    assign = e[["permco", "primary_permno", "month_end", "weight"]].copy()
+    assign["t_plus_1"] = assign["month_end"] + pd.offsets.MonthEnd(1)
+
+    merged = assign.merge(
+        returns_by_permno[["permno", "month_end", "return"]],
+        left_on=["primary_permno", "t_plus_1"], right_on=["permno", "month_end"],
+        how="left",
+    )
+
+    n_missing_return = int(merged["return"].isna().sum())
+    merged = merged.dropna(subset=["return"])
+
+    portfolio_returns = (
+        merged.assign(contribution=merged["weight"] * merged["return"])
+        .groupby("t_plus_1")["contribution"]
+        .sum()
+        .rename("return")
+        .reset_index()
+        .rename(columns={"t_plus_1": "month_end"})
+    )
+
+    if log is not None:
+        log["rank_weighted_missing_realized_return"] = n_missing_return
+
+    return portfolio_returns

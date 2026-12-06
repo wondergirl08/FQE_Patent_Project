@@ -131,8 +131,8 @@ def test_rank_and_recommend_top_bottom_quarter_and_no_signal():
         {
             "ticker": [f"T{i}" for i in range(1, 9)],  # 8 firms with a signal
             "n_new_patents": [1] * 8,
-            "total_value": [1.0] * 8,
-            "current_market_cap": [100.0] * 8,
+            "total_value_approx_usd": [1.0] * 8,
+            "current_market_cap_approx_usd": [100.0] * 8,
             "signal": [8, 7, 6, 5, 4, 3, 2, 1],  # T1 highest, T8 lowest
         }
     )
