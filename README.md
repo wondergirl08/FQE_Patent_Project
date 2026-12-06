@@ -62,7 +62,7 @@ Replication of the Kogan, Papanikolaou, Seru and Stoffman (2017, *QJE*) patent v
 ## Team
 
 - **Franko Marku** — patent value estimator, signal construction, backtest and factor regressions.
-- **Jannatul (Jami)** — WRDS data pipeline (CRSP daily stock data for 2005 and 2017-2024, daily market index, monthly stock files, name histories, delisting data), repository setup and initial data notebook, patent-to-firm matching, and the Step 3 live pipeline design.
+- **Jannatul Jami** — WRDS data pipeline (CRSP daily stock data for 2005 and 2017-2024, daily market index, monthly stock files, name histories, delisting data), repository setup and initial data notebook, patent-to-firm matching, and the Step 3 live pipeline design.
 
 ## References
 
